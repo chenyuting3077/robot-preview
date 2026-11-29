@@ -1,15 +1,16 @@
 // Records the README captures in a real VS Code, with a drawn pointer, into packages/*/images/readme/.
-// usage: node tests/e2e/capture.mjs <urdf|mesh-splat|usd|stills>   (samples from scripts/capture-samples.py; EXT_DIR as in vscode.mjs)
+// usage: node tests/e2e/capture.mjs <urdf|mesh-splat|usd|stills>   (samples from scripts/capture-samples.py; EXT_DIR as in vscode.mjs; PORT for the debug port; ONLY=<regex> picks stills by output file)
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { only } from './cdp.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SAMPLES = `${ROOT}test-files/capture`;
 const OUT = name => `${ROOT}packages/${name}/images/readme`;
-const PORT = 9340, W = 1280, H = 800;
+const PORT = +(process.env.PORT || 9340), W = 1280, H = 800;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const udir = fs.mkdtempSync(path.join(os.tmpdir(), 'robot-preview-capture-'));
 const procs = () => execSync('ps -eo pid=,args=').toString().split('\n').filter(l => l.includes(udir) && !l.includes('capture.mjs')).map(l => +l.trim().split(/\s+/)[0]);
@@ -93,10 +94,50 @@ async function launch(folder, narrow = true) {
                 for (const t of (await targets()).filter(t => t.type === 'iframe')) {
                     if (!viewers.has(t.id)) viewers.set(t.id, inViewer(await connect(t.webSocketDebuggerUrl)));
                     const v = viewers.get(t.id);
-                    if (await v(`doc?.visibilityState === 'visible' && !${loading}`).catch(() => false)) return v;
+                    if (await v(`doc?.visibilityState === 'visible' && !${loading}`).catch(() => false)) { c.viewerUrl = t.webSocketDebuggerUrl; return v; }
                 }
             }
             throw new Error(`${name} did not load`);
+        },
+        // Puts the camera at { pos, dir } in the USD stage's frame (+Z up). Mouse input cannot reach a view inside a scene
+        // from the framed one, and the viewer exposes no handle, so it is paused and its camera, controls and scene are
+        // found by shape in the paused frames' scopes (names are minified).
+        async place({ pos, dir }) {
+            const dbg = await connect(c.viewerUrl);
+            await dbg('Debugger.enable', {});
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const paused = new Promise(r => { dbg.on['Debugger.paused'] = r; });
+                await dbg('Debugger.pause', {});
+                const { callFrames } = await Promise.race([paused, sleep(5000).then(() => ({ callFrames: [] }))]);
+                for (const frame of callFrames) for (const scope of frame.scopeChain.filter(s => s.type !== 'global')) {
+                    // One round trip a scope: a call per variable stalled partway through a module's few hundred.
+                    const names = ((await dbg('Runtime.getProperties', { objectId: scope.object.objectId, ownProperties: true })).result ?? [])
+                        .filter(p => p.value?.type === 'object' && /^[A-Za-z_$][\w$]*$/.test(p.name)).map(p => p.name);
+                    const placed = await dbg('Debugger.evaluateOnCallFrame', { callFrameId: frame.callFrameId, returnByValue: true, expression: `(() => {
+                        const found = {};
+                        for (const get of [${names.map(name => `() => ${name}`).join(',')}]) try {
+                            const v = get();
+                            if (v?.isPerspectiveCamera) found.camera ??= v;
+                            else if (v?.isScene) found.scene ??= v;
+                            else if (v?.target?.isVector3 && typeof v.update === 'function') found.controls ??= v;
+                        } catch {}
+                        const { camera, controls, scene } = found;
+                        if (!camera || !controls || !scene) return false;
+                        let group; scene.traverse(o => { if (o.userData.stage) group = o; });
+                        const m = group.matrixWorld, V = camera.position.constructor, at = new V(...${JSON.stringify(pos)}).applyMatrix4(m);
+                        camera.position.copy(at);
+                        controls.target.copy(at).addScaledVector(new V(...${JSON.stringify(dir)}).transformDirection(m), 2);
+                        controls.update();
+                        return true;
+                    })()` });
+                    if (!placed?.result?.value) continue;
+                    await dbg('Debugger.resume', {});
+                    return;
+                }
+                await dbg('Debugger.resume', {});
+                await sleep(200);
+            }
+            throw new Error('camera not found in the viewer');
         },
         // The visible webview's box in the window; element boxes inside the viewer are relative to it.
         frame: () => c.ev(`(() => { const b = [...document.querySelectorAll('iframe.webview.ready')].map(f => f.getBoundingClientRect()).filter(b => b.width > 50).pop(); return { x: b.left, y: b.top, w: b.width, h: b.height, cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; })()`),
@@ -179,11 +220,14 @@ const SCENES = {
     },
     async stills() {
         const viewer = '922:704:353:63'; // the webview with the Explorer at its default width
-        const still = async (folder, file, out, crop, drag, zoom = 0, up) => {
+        const { want, wanted } = only();
+        const still = async (folder, file, out, crop, drag, zoom = 0, up, pose) => {
+            if (!want(path.basename(out))) return;
             const c = await launch(folder, crop !== viewer);
             const v = await c.open(file);
             await sleep(2500);
             if (up) { await c.press(v, '#up-menu-btn'); await c.press(v, `[data-up="${up}"]`); await c.key('f'); await sleep(1500); }
+            if (pose) { await v(`doc.getElementById('stage-btn').click()`); await c.place(pose); }
             const { cx, cy } = await c.frame();
             await c.move(cx, cy, 200); await c.wheel(zoom);
             if (drag) await c.drag(cx + drag[0], cy + drag[1], cx + drag[2], cy + drag[3], 600);
@@ -194,7 +238,10 @@ const SCENES = {
         await still(`${SAMPLES}/perception`, 'marble_bust.ply', `${OUT('mesh-splat')}/splat.png`, viewer, [0, 0, 130, 10], 1);
         await still(`${SAMPLES}/perception`, 'so101_assembly.step', `${OUT('mesh-splat')}/step.png`, viewer, [0, 150, -50, 150], 1, '+Z'); // STEP names no up axis and opens +Y; this arm is drawn z-up
         await still(`${SAMPLES}/isaac/FrankaPanda`, 'franka.usd', `${OUT('usd')}/franka.png`, viewer);
+        // Framed whole, a scene a robot recorded from inside shows only its far background; this looks where the dataset's preview does.
+        await still(`${SAMPLES}/nurec`, 'nova_carter-cafe.usdz', `${OUT('usd')}/nurec.png`, viewer, null, 0, null, { pos: [3, 0.5, 1.2], dir: [-1, -0.12, -0.05] });
         await still(`${SAMPLES}/so101`, 'scene.xml', `${OUT('urdf-mjcf')}/mujoco.png`, '1040:736:236:31', [-100, 280, -20, 250], 2);
+        if (!wanted()) throw new Error(`ONLY=${process.env.ONLY} matches no still`);
     }
 };
 

@@ -1,7 +1,7 @@
 """Builds test-files/capture/, the openly licensed samples tests/e2e/capture.mjs records.
-Usage: pnpm fixtures:usd && python3 scripts/capture-samples.py   (needs numpy, pandas, Pillow and git)
+Usage: pnpm fixtures:usd && HF_TOKEN=... python3 scripts/capture-samples.py [step ...]   (needs numpy, pandas, Pillow and git)
 """
-import glob, gzip, io, json, os, pickle, shutil, subprocess, urllib.request, zipfile
+import glob, gzip, io, json, os, pickle, shutil, subprocess, sys, urllib.request, zipfile
 import numpy as np
 from PIL import Image
 
@@ -137,7 +137,21 @@ def isaac():
         shutil.copytree(os.path.join(ROOT, 'usd/isaac/5.1/Isaac/Robots', robot), os.path.join(OUT, 'isaac', os.path.basename(robot)), dirs_exist_ok=True)
 
 
+def nurec():
+    """NVIDIA's nova_carter-cafe NuRec scene, CC BY 4.0 but gated: accept the terms of the dataset on Hugging Face and set HF_TOKEN."""
+    file = os.path.join(OUT, 'nurec', 'nova_carter-cafe.usdz')
+    if os.path.exists(file):
+        return
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    url = 'https://huggingface.co/datasets/nvidia/PhysicalAI-Robotics-NuRec/resolve/main/nova_carter-cafe/particle_sh_optimized.usdz'
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['HF_TOKEN']})) as response, open(file + '.part', 'wb') as out:
+        shutil.copyfileobj(response, out)
+    os.rename(file + '.part', file)
+
+
 os.makedirs(os.path.join(OUT, 'perception'), exist_ok=True)
-for step in [so101, bust, street, isaac]:
+for step in [so101, bust, street, isaac, nurec]:
+    if sys.argv[1:] and step.__name__ not in sys.argv[1:]:
+        continue
     step()
     print(step.__name__, 'done')
