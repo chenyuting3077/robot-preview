@@ -1,0 +1,7 @@
+{
+    "name": "robot-preview remote check",
+    "build": { "dockerfile": "Dockerfile" },
+    // The whole repo is mounted so test-files/ and the fixtures outside the opened folder are reachable.
+    "workspaceMount": "source=${localWorkspaceFolder}/../..,target=/repo,type=bind",
+    "workspaceFolder": "/repo/tests/fixtures/ros_ws"
+}

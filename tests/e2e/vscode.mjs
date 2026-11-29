@@ -1,4 +1,5 @@
 // usage: node tests/e2e/vscode.mjs <user-data-dir> <file> [port]; VSCODE_ARGS adds launch flags (e.g. --disable-gpu).
+// FOLDER=<path or vscode-remote:// URI> opens that folder first; <file> may then be a vscode-remote:// URI in it.
 // A long <user-data-dir> makes VS Code exit at launch (#43).
 // Opens <file> in a real VS Code (own user-data-dir, the installed extensions) after the window is up, and
 // reports when the viewer finished loading, its info table, and how much each process grew over its
@@ -6,13 +7,14 @@
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 
 const [udir, file, port = '9339'] = process.argv.slice(2);
 const stage = name => process.stderr.write(`[${new Date().toISOString().slice(11, 19)}] ${name}\n`);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // VS Code's IPC socket lives in the user-data-dir and macOS caps a socket path at 104 bytes, past which it exits at launch (#43).
-const absoluteUdir = udir.startsWith('/') ? udir : `${process.cwd()}/${udir}`;
-if (absoluteUdir.length + '/1.99-main.sock'.length > 103) {
+const absoluteUdir = path.resolve(udir);
+if (process.platform !== 'win32' && absoluteUdir.length + '/1.99-main.sock'.length > 103) {
     console.log(`user-data-dir is ${absoluteUdir.length} characters; with VS Code's socket in it the path must stay within 103 (#43). Use a shorter one, e.g. mktemp -d "\${TMPDIR}rpv.XXXX"`);
     process.exit(2);
 }
@@ -24,12 +26,17 @@ const launchLog = async () => {
     const log = newest && `${dir}/${newest}/main.log`;
     return log && fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').slice(-15).join('\n') : `no main.log under ${dir}`;
 };
-const procs = () => new Map(execSync('ps -eo pid=,rss=,args=').toString().split('\n')
-    .filter(l => l.includes(udir) && !l.includes('e2e/vscode.mjs')).map(l => l.trim().split(/\s+/))
+const listing = () => process.platform === 'win32'
+    ? execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process | % { '{0} {1} {2}' -f $_.ProcessId, [int]($_.WorkingSetSize / 1024), $_.CommandLine }"`).toString()
+    : execSync('ps -eo pid=,rss=,args=').toString();
+const procs = () => new Map(listing().split(/\r?\n/)
+    .filter(l => l.includes(udir) && !l.includes('vscode.mjs')).map(l => l.trim().split(/\s+/))
     .map(([pid, rss, ...args]) => [+pid, { rss: +rss, type: (args.join(' ').match(/--type=(\S+)/) || [, 'main'])[1] }]));
 // EXT_DIR (default ~/.vscode/extensions) lets a run use builds other than the installed ones.
 const MAC_CODE = '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code';
-const CODE = process.env.CODE || (process.platform === 'darwin' && fs.existsSync(MAC_CODE) ? MAC_CODE : 'code');
+// On Windows Code.exe takes the CLI's arguments itself; spawning code.cmd would need a shell.
+const WIN_CODE = `${process.env.LOCALAPPDATA}\\Programs\\Microsoft VS Code\\Code.exe`;
+const CODE = process.env.CODE || (process.platform === 'darwin' && fs.existsSync(MAC_CODE) ? MAC_CODE : process.platform === 'win32' ? WIN_CODE : 'code');
 const code = args => spawn(CODE, ['--user-data-dir', udir, '--extensions-dir', process.env.EXT_DIR || `${os.homedir()}/.vscode/extensions`, ...args], { stdio: 'ignore', detached: true }).unref();
 // A new `code` that finds a still-exiting instance of the same user-data-dir hands the file to it and nothing opens.
 const killAll = async () => {
@@ -41,10 +48,12 @@ const killAll = async () => {
 // A systemd scope around this script also kills VS Code when the scope ends, so memory is capped here:
 // past LIMIT_MB of growth over the pre-open RSS the instance is killed instead of the machine running out.
 const LIMIT_MB = +(process.env.LIMIT_MB || 6000);
+const uriArgs = (target, flag) => target.includes('://') ? [flag, target] : [target];
+const folderArgs = process.env.FOLDER ? uriArgs(process.env.FOLDER, '--folder-uri') : [];
 await killAll();
 stage('launch');
 
-code(['--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', `--remote-debugging-port=${port}`, '--new-window', ...(process.env.VSCODE_ARGS?.split(/\s+/).filter(Boolean) ?? [])]);
+code(['--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', `--remote-debugging-port=${port}`, '--new-window', ...folderArgs, ...(process.env.VSCODE_ARGS?.split(/\s+/).filter(Boolean) ?? [])]);
 const iframes = async () => { try { return (await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) })).json()).filter(t => t.type === 'iframe'); } catch { return null; } };
 // The window's renderer sometimes dies at launch and the debug port then stops answering.
 for (let i = 0; !(await iframes()); i++) { if (i > 100) { console.log(`VS Code did not start\n${await launchLog()}`); await killAll(); process.exit(2); } await sleep(300); }
@@ -53,7 +62,7 @@ stage('window up');
 const before = new Set((await iframes()).map(t => t.id));
 const base = procs();
 const start = Date.now();
-code(['-r', file]);
+code(['-r', ...uriArgs(file, '--file-uri')]);
 
 const growth = new Map();
 const totalMB = () => [...growth.values()].reduce((sum, g) => sum + Math.max(0, g.grew), 0) / 1024;
@@ -150,6 +159,18 @@ if (process.env.DETAIL) {
     await sleep(1000);
     await screenshot(`${process.env.DETAIL}-after.png`);
 }
+// EDIT=<shell command> changes the file once it is shown, and times until the view holds a new model or info table.
+let reloaded;
+if (process.env.EDIT) {
+    const view = `(() => { const doc = document.getElementById('active-frame').contentDocument, w = doc.defaultView;
+        const now = [w.app?.currentModel, doc.getElementById('info-table')?.innerText];
+        w.__before ??= now; return now[0] !== w.__before[0] || now[1] !== w.__before[1]; })()`;
+    await evaluate(send, view);
+    const editStart = Date.now();
+    execSync(process.env.EDIT);
+    while (!(await evaluate(send, view)) && Date.now() - editStart < 30000) await sleep(100);
+    reloaded = Date.now() - editStart < 30000 ? (Date.now() - editStart) / 1000 : 'no reload in 30 s';
+}
 sampling = false;
 await sleep(300);
 // CLICK=<id>,<id> clicks those elements of the viewer first, to shoot an open menu or panel.
@@ -175,7 +196,7 @@ if (process.env.SPLIT) {
     cache = { meshopt: names.filter(n => n.endsWith('.meshopt')).length, part: names.filter(n => n.endsWith('.part')).length };
 }
 const top = [...growth.values()].sort((a, b) => b.grew - a.grew).slice(0, +(process.env.TOP || 3)).map(g => `${g.type} +${Math.round(g.grew / 1024)} MB at ${g.at.toFixed(1)} s`);
-console.log(JSON.stringify({ file: file.split('/').pop(), shown, fps, detailSeconds, cache, error: s?.error || undefined, info: s?.info, grewMostMB: top,
+console.log(JSON.stringify({ file: file.split(/[\\/]/).pop(), shown, fps, detailSeconds, reloaded, cache, error: s?.error || undefined, info: s?.info, grewMostMB: top,
     totalGrowthMB: Math.round(totalMB()) }));
 await killAll();
 process.exit(s?.error ? 1 : 0);
