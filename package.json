@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@9.0.0",
   "scripts": {
+    "postinstall": "npm --prefix packages/mesh-splat ci",
     "build": "vite build && npm --prefix packages/mesh-splat run build && npm --prefix packages/usd run build",
     "package": "vite build && cd packages/urdf-mjcf && npm run package && cd ../mesh-splat && npm run package && cd ../usd && npm run package",
     "test": "node --import ./tests/setup.mjs --test tests/animation/*.test.js tests/mjcf/*.test.js tests/sdf/*.test.js tests/viewer/*.test.mjs tests/extension/*.test.mjs tests/mesh-splat/*.test.mjs",

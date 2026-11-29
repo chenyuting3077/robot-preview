@@ -57,9 +57,8 @@ jobs:
         env:
           PACKAGE: ${{ steps.tag.outputs.package }}
         run: |
+          # postinstall also installs Mesh & Splat, which keeps its own node_modules (Spark needs a newer three.js); USD builds with it.
           pnpm install --frozen-lockfile
-          # Mesh & Splat keeps its own node_modules (Spark needs a newer three.js); USD builds with it.
-          if [ "$PACKAGE" != urdf-mjcf ]; then npm ci --prefix packages/mesh-splat; fi
 
       - name: Build
         env:
