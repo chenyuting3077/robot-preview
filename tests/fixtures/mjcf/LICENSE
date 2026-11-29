@@ -1,0 +1,2 @@
+reference.json (MuJoCo's mj_forward results) and parallel-sources.json are written for this repository and released under its
+Apache-2.0 license; they list the MuJoCo Menagerie models they describe, each folder here with its own LICENSE.
