@@ -1,5 +1,5 @@
 """Builds test-files/capture/, the openly licensed samples tests/e2e/capture.mjs records.
-Usage: pnpm fixtures:usd && HF_TOKEN=... python3 scripts/capture-samples.py [step ...]   (needs numpy, pandas, Pillow and git)
+Usage: pnpm fixtures:usd && python3 scripts/capture-samples.py [step ...]   (HF_TOKEN=... for the nurec step)   (needs numpy, pandas, Pillow and git)
 """
 import glob, gzip, io, json, os, pickle, shutil, subprocess, sys, urllib.request, zipfile
 import numpy as np
@@ -142,6 +142,8 @@ def nurec():
     file = os.path.join(OUT, 'nurec', 'nova_carter-cafe.usdz')
     if os.path.exists(file):
         return
+    if 'HF_TOKEN' not in os.environ:
+        sys.exit('nurec: set HF_TOKEN to a Hugging Face token that accepted the PhysicalAI-Robotics-NuRec terms')
     os.makedirs(os.path.dirname(file), exist_ok=True)
     url = 'https://huggingface.co/datasets/nvidia/PhysicalAI-Robotics-NuRec/resolve/main/nova_carter-cafe/particle_sh_optimized.usdz'
     with urllib.request.urlopen(urllib.request.Request(url, headers={'Authorization': 'Bearer ' + os.environ['HF_TOKEN']})) as response, open(file + '.part', 'wb') as out:
