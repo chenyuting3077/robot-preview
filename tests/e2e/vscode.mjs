@@ -168,10 +168,11 @@ if (process.env.EDIT) {
         return { fresh, info: doc.getElementById('info-table')?.innerText, loading: !doc.getElementById('loading-indicator')?.hidden }; })()`;
     const before = await evaluate(send, view);
     const changed = async () => { const now = await evaluate(send, view); return now && (now.fresh || (!now.loading && now.info && now.info !== before.info)); };
-    const editStart = Date.now();
+    const editStart = Date.now(), timeoutMs = 30000;
     execSync(process.env.EDIT);
-    while (!(await changed()) && Date.now() - editStart < 30000) await sleep(100);
-    reloaded = Date.now() - editStart < 30000 ? (Date.now() - editStart) / 1000 : 'no reload in 30 s';
+    while (!(await changed()) && Date.now() - editStart < timeoutMs) await sleep(100);
+    const took = Date.now() - editStart;
+    reloaded = took < timeoutMs ? took / 1000 : `no reload in ${timeoutMs / 1000} s`;
 }
 sampling = false;
 await sleep(300);
