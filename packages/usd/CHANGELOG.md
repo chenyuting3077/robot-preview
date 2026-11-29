@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- A stage opens from the camera of its first RenderProduct, or from the camera its layer binds (Omniverse's `boundCamera`), instead of framed whole: a NuRec scene recorded from inside, such as the cafe, opened framed from outside its far background. `F` still frames the whole stage.
+- A Gaussian splat recorded from inside, such as the NuRec cafe, is framed from inside its dense core, looking out, instead of from outside its far background.
+- A stage opens from the camera of its first RenderProduct, or from the camera its layer binds (Omniverse's `boundCamera`), instead of framed whole: a NuRec scene recorded from inside, such as the cafe, opened framed from outside its far background. `F` frames the stage, from inside for a scene recorded from inside.
 - A stage that does not state `metersPerUnit` is drawn in centimeters, as the USD spec reads it and as the measure readout already did: it was drawn 100× too large beside a stage in meters.
 
 ## 0.5.1
