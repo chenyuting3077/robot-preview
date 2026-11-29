@@ -125,6 +125,20 @@ foxtrot (Rust, patched) tessellates; OpenCascade (`occt-import-js`, rebuilt at `
 - An absolute `image:` path (Nav2's map_saver can write one) is outside the webview's resource roots, so the extension reads the image for the page. A YAML is any text file, so it reads only an image type under the YAML's folder or a workspace folder.
 - Limits: a map wider or taller than the GPU's texture limit (`MAX_TEXTURE_SIZE`, often 16384) is refused with an error. Color PNGs are turned grey with Rec. 601 luma, assumed to match GraphicsMagick's conversion within one grey level (unverified; compare against `map_server` on a color map). The companion file is not watched, so editing it needs the view reopened (#10). A PNG is decoded through a 2D canvas, which keeps colors premultiplied by alpha: in `raw` mode a fully transparent pixel reads as grey 0 (free) where map_server reads its stored grey, and a translucent one may be a few levels off (from the canvas spec, not measured; `trinary` and `scale` make any such pixel unknown anyway). A PNG decoder of our own would fix it and is not worth it yet.
 
+## Remote workspaces
+
+- In a Dev Container, over Remote-SSH and in WSL the extensions run in the remote extension host, read files there with Node `fs`, and hand big files to the webview through `asWebviewUri` (the remote resource loader); nothing showed blank (#26, #42).
+- Time until the view shows the file, one run each, extensions 0.9.0 / USD 0.5.0 installed on the remote side. Mac: VS Code 1.147, Apple M2, the container and the SSH host (Ubuntu 24.04 with sshd) on the same machine. Windows: VS Code 1.148, Windows 11, RTX 3080, WSL Ubuntu 24.04.
+
+| File | Mac local | Dev Container | Remote-SSH | Windows local | WSL `~` | WSL `/mnt/c` |
+|---|---|---|---|---|---|---|
+| PCD, 57 MB, 5M points | 1.54 s | 3.37 s | 3.59 s | 1.51 s | 1.75 s | 2.31 s |
+| 3DGS PLY, 65 MB, 1M splats | 1.21 s | 2.82 s | 2.58 s | 1.62 s | 2.89 s | 3.16 s |
+| Isaac 4.5 `franka.usd` (references) | 0.99 s | 1.73 s | 1.84 s | 1.74 s | 1.54 s | – |
+
+- An edit reloads the PCD in 0.35 s locally, 0.50 s in the container (0.87 s when written from the host through the bind mount), 0.57 s over SSH and 0.95–1.07 s in WSL (3 runs there, one elsewhere).
+- To rerun: open `tests/remote/.devcontainer` (or an SSH / WSL folder) with `FOLDER=vscode-remote://…` in `tests/e2e/vscode.mjs`, after installing the `.vsix` with the remote server's `code-server --install-extension`; on Windows from SSH, through `tests/remote/vscode-in-session.ps1`. Test-machine pitfalls are in #62.
+
 ## Not supported
 
 E57, PTX, NXS, X3D and other MeshLab-only formats, KTX2 / Basis glTF textures, ASCII 2DGS PLY.
