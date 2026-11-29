@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - The Marketplace page shows NVIDIA's NuRec cafe reconstruction for Isaac Sim (2.3M Gaussians) beside the Franka, and says a scene recorded from inside opens framed from outside, to fly in with `W` `A` `S` `D`.
 
