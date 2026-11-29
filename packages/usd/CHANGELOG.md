@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - A Gaussian splat recorded from inside, such as the NuRec cafe, is framed from inside its dense core, looking out, instead of from outside its far background.
 - A stage opens from the camera of its first RenderProduct, or from the camera its layer binds (Omniverse's `boundCamera`), instead of framed whole: a NuRec scene recorded from inside, such as the cafe, opened framed from outside its far background. `F` frames the stage, from inside for a scene recorded from inside.
