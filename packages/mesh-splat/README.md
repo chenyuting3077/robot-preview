@@ -27,7 +27,7 @@ Times are measured in VS Code 1.144; see the [design notes](https://github.com/c
 - Meshes: `.stl` `.ply` `.off` `.glb` (including Draco and meshopt compression) `.3mf` `.3ds`, and text formats `.obj` (+ `.mtl`) `.gltf` `.dae` `.wrl` from the editor title's *Open 3D Preview* button (*Reopen Editor With… → Configure default editor* makes the view their default)
 - CAD: `.stp` `.step` with part and face colors, `.igs` `.iges`
 - Point clouds: `.ply` `.pcd` (binary, ASCII, `binary_compressed`) `.las` `.laz` (LAS 1.2–1.4) `.pts`, and `.xyz` `.asc` and KITTI / nuScenes LiDAR `.bin` from the editor title's *Open as Point Cloud* button
-- Gaussian splats: 3DGS / 2DGS `.ply`, `.splat` `.ksplat` `.spz` `.sog`
+- Gaussian splats: 3DGS / 2DGS `.ply`, `.splat` `.ksplat` `.spz` `.sog`; splats in USD, such as NVIDIA NuRec scenes for Isaac Sim, open in [Robot Preview: USD Viewer](https://marketplace.visualstudio.com/items?itemName=chenyuting3077.robot-preview-usd) with this viewer
 - [ROS occupancy grid maps](https://github.com/chenyuting3077/robot-preview/blob/HEAD/docs/mesh-splat.md#occupancy-grid-maps): `.pgm`, and `.yaml` `.yml` through *Reopen Editor With…*
 
 ## Viewing
