@@ -13,7 +13,7 @@ Click a `.usd`, `.usdc` or `.usdz` file. `.usda` stays in the text editor; open 
 - **Isaac Sim robots open whole.** References, payloads, sublayers and variants are followed across files, so an asset split over dozens of layers shows with its links in place.
 - **Isaac materials.** OmniPBR (MDL) materials show their colour, texture, metallic and roughness; UsdPreviewSurface is supported too.
 - **A Stage panel.** Every prim with its type and an eye to show or hide it; click a part in the view to find its prim and path. Invisible prims and collision guides start hidden.
-- **Gaussian splats in USD.** `ParticleField3DGaussianSplat` (OpenUSD 26.03) and legacy NuRec volumes (`.nurec`), such as NVIDIA's NuRec reconstructions for Isaac Sim. A stage with a RenderProduct camera, or a camera its layer binds, opens from that camera; `F` frames the whole stage.
+- **Gaussian splats in USD.** `ParticleField3DGaussianSplat` (OpenUSD 26.03) and legacy NuRec volumes (`.nurec`), such as NVIDIA's NuRec reconstructions for Isaac Sim. A stage with a RenderProduct camera, or a camera its layer binds, opens from that camera; `F` frames the stage, from inside for a scene recorded from inside.
 - **What is missing, said out loud.** The info popover shows the stage's unit, materials that are bound but missing, and prim types it does not draw, such as physics joints.
 
 | Isaac Sim robots | NuRec Gaussian scenes |

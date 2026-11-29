@@ -68,8 +68,8 @@ export function percentile(values, q) {
     return values[k];
 }
 
-// The box of the densest grid cells holding `share` of the points: a splat recorded from inside packs its room close.
-export function denseCore(axes, count, min, max, cells = 64, share = 0.5) {
+// The box of the densest grid cells holding half the points: a splat recorded from inside packs its room close.
+export function denseCore(axes, count, min, max, cells = 64) {
     const size = [0, 1, 2].map(a => (max[a] - min[a]) / cells || 1);
     const counts = new Uint32Array(cells ** 3);
     for (let i = 0; i < count; i++) {
@@ -89,7 +89,7 @@ export function denseCore(axes, count, min, max, cells = 64, share = 0.5) {
     for (const key of filled) {
         held += counts[key];
         cut = counts[key];
-        if (held >= share * count) break;
+        if (held >= count / 2) break;
     }
     // Cells as full as the last one taken come too, so an even cloud keeps its whole box.
     const lo = [cells, cells, cells], hi = [0, 0, 0];

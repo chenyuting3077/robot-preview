@@ -805,11 +805,12 @@ function showError(error) {
 
 // Sampling is said where the cloud is, not only in Info, with the way to more detail beside it.
 function showSampled() {
-    $('sampled-badge').hidden = !sampled.length;
-    if (!sampled.length) return;
+    const seen = sampled.filter(({ cloud }) => visibleInScene(cloud));
+    $('sampled-badge').hidden = !seen.length;
+    if (!seen.length) return;
     const compact = new Intl.NumberFormat(lang || 'en', { notation: 'compact', maximumFractionDigits: 1 }).format;
-    const shown = sampled.reduce((sum, { cloud }) => sum + cloud.geometry.attributes.position.count, 0);
-    const total = sampled.reduce((sum, { total }) => sum + total, 0);
+    const shown = seen.reduce((sum, { cloud }) => sum + cloud.geometry.attributes.position.count, 0);
+    const total = seen.reduce((sum, { total }) => sum + total, 0);
     $('sampled-text').textContent = t('sampledOf').replace('{0}', compact(shown)).replace('{1}', compact(total));
 }
 // Every sampled cloud shown and in view gets its detail, one cloud at a time: each read takes the whole file.
@@ -1083,9 +1084,8 @@ const LOADERS = {
     yml: loadMapYaml
 };
 
-// A splat's 2nd-98th percentile box, and its dense core (#63), in its own frame.
 const splatBoxes = new WeakMap();
-function splatBox(splat, core) {
+function splatBox(splat) {
     if (!splatBoxes.has(splat)) {
         let axes = [0, 1, 2].map(() => new Float32Array(splat.packedSplats?.numSplats || splat.numSplats || 1024));
         let count = 0;
@@ -1101,40 +1101,51 @@ function splatBox(splat, core) {
         const max = axes.map(values => percentile(values.slice(0, count), 0.98));
         const dense = denseCore(axes, count, min, max);
         const box = (low, high) => new THREE.Box3(new THREE.Vector3(...low), new THREE.Vector3(...high));
-        splatBoxes.set(splat, { full: box(min, max), core: box(dense.min, dense.max) });
+        splatBoxes.set(splat, { box: box(min, max), core: box(dense.min, dense.max) });
     }
     splat.updateWorldMatrix(true, false);
-    return splatBoxes.get(splat)[core ? 'core' : 'full'].clone().applyMatrix4(splat.matrixWorld);
+    const { box, core } = splatBoxes.get(splat);
+    return { box: box.clone().applyMatrix4(splat.matrixWorld), core: core.clone().applyMatrix4(splat.matrixWorld) };
 }
 
-function boxOf(object, core = false) {
-    const box = new THREE.Box3();
+// The box a file shows in, and the core it is framed by: a splat's dense core (#63), else the box.
+function boxesOf(object) {
+    const box = new THREE.Box3(), core = new THREE.Box3();
     object.updateWorldMatrix(true, true);
     object.traverseVisible(child => {
-        if (child.userData.splat) box.union(splatBox(child, core));
-        else if (child.isMesh || child.isPoints) box.expandByObject(child);
+        if (child.userData.splat) {
+            const boxes = splatBox(child);
+            box.union(boxes.box);
+            core.union(boxes.core);
+        } else if (child.isMesh || child.isPoints) {
+            box.expandByObject(child);
+            core.expandByObject(child);
+        }
     });
-    return box;
+    return { box, core };
+}
+
+// Past this share of the box's diagonal a core is not a room inside a shell: at 0.6 zh_lounge's camera sat in fog.
+const INSIDE_CORE = 1 / 3;
+// A splat recorded from inside is seen from its dense core; from outside its shell or floaters hide the room (docs/mesh-splat.md).
+function frameInside(core, diagonal) {
+    const center = core.getCenter(new THREE.Vector3());
+    const coreRadius = core.getSize(new THREE.Vector3()).length() / 2;
+    camera.near = coreRadius / 1000;
+    camera.far = diagonal * 10;
+    camera.updateProjectionMatrix();
+    camera.position.copy(center);
+    controls.target.copy(center).add(new THREE.Vector3(-1, 0, -1).normalize().multiplyScalar(coreRadius / 10));
+    controls.update();
 }
 
 function frame() {
     const box = viewBox();
     const core = viewBox(localCore);
-    const across = of => of.getSize(new THREE.Vector3()).length();
-    // A splat recorded from inside is seen from its dense core; from outside its shell or floaters hide the room (docs/mesh-splat.md).
-    if (across(core) < across(box) / 3) {
-        const inside = core.getCenter(new THREE.Vector3());
-        const reach = across(core) / 2;
-        camera.near = reach / 1000;
-        camera.far = across(box) * 10;
-        camera.updateProjectionMatrix();
-        camera.position.copy(inside);
-        controls.target.copy(inside).add(new THREE.Vector3(-1, 0, -1).normalize().multiplyScalar(reach / 10));
-        controls.update();
-        return;
-    }
+    const diagonal = box.getSize(new THREE.Vector3()).length();
+    if (core.getSize(new THREE.Vector3()).length() < diagonal * INSIDE_CORE) return frameInside(core, diagonal);
     const center = box.getCenter(new THREE.Vector3());
-    const distance = fitDistance(camera, Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1e-3));
+    const distance = fitDistance(camera, Math.max(diagonal / 2, 1e-3));
     camera.near = distance / 1000;
     camera.far = distance * 100;
     camera.updateProjectionMatrix();
@@ -1652,13 +1663,16 @@ function setupCompare() {
 // Each pane names its files, so a screenshot says which is which; lines part the panes.
 function showPaneLabels() {
     const rects = panes < 2 ? [] : paneRects(100, 100);
+    // The bottom-left pane's label sits above the sampled badge, which would cover it.
+    const badge = $('sampled-badge').hidden ? 0 : $('sampled-badge').offsetHeight + 8;
     $('pane-labels').replaceChildren(...rects.map(({ x, y, width, height }, pane) => {
         const names = files.filter(file => file.group.visible && inPane(file, pane)).map(file => file.name).join(' · ');
+        const lift = x === 0 && y + height === 100 ? badge : 0;
         return Object.assign(document.createElement('div'), {
             className: 'pane-label glass',
             textContent: names,
             hidden: !names,
-            style: `left: calc(${x}% + 12px); bottom: calc(${100 - y - height}% + 12px); max-width: calc(${width}% - 24px);`
+            style: `left: calc(${x}% + 12px); bottom: calc(${100 - y - height}% + ${12 + lift}px); max-width: calc(${width}% - 24px);`
         });
     }));
     const [columns, rows] = layout();
@@ -1706,6 +1720,7 @@ async function setupStage() {
     const onToggle = object => {
         if (object.userData.file) refit();
         refitBoxes();
+        showSampled();
         showPaneLabels();
     };
     const stage = files.length < 2
@@ -1724,8 +1739,10 @@ async function loadFile(file) {
         file.object = object;
         // Once, in the file's own frame: a splat's box takes a pass over every splat, and every refit would repeat it.
         root.updateMatrixWorld(true);
-        file.ownBox = boxOf(file.group).applyMatrix4(root.matrixWorld.clone().invert());
-        file.ownCore = boxOf(file.group, true).applyMatrix4(root.matrixWorld.clone().invert());
+        const { box, core } = boxesOf(file.group);
+        const toFile = root.matrixWorld.clone().invert();
+        file.ownBox = box.applyMatrix4(toFile);
+        file.ownCore = core.applyMatrix4(toFile);
         // A map's plane is two triangles; its Info rows are its cells and meters.
         if (object.userData.map) return;
         Object.assign(file.info, stats(object));
