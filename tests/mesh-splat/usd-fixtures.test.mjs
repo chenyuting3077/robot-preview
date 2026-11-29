@@ -227,3 +227,14 @@ test('nurec: a legacy NuRec volume yields its Gaussians', fetched(NUREC, 'zh_lou
     const row = new Float32Array(gaussians[0].ply.buffer, header.headerLength, 59);
     assert.ok(Math.abs(Math.hypot(...row.subarray(55)) - 1) < 1e-3);
 });
+
+test('nurec: the cafe opens from its first RenderProduct camera, the rig\'s back camera', fetched(NUREC, 'nova_carter-cafe/particle_sh_optimized.usdz'), async () => {
+    const { group, camera } = await load(NUREC, 'nova_carter-cafe/particle_sh_optimized.usdz');
+    group.updateMatrixWorld(true);
+    assert.equal(camera.object.name, 'back_stereo_camera_left__rectest3');
+    const at = camera.object.getWorldPosition(new Vector3());
+    // Its pose at time 0 in rig_trajectories.usda: the rig at the origin, the camera at the robot's back (-X).
+    assert.ok(at.distanceTo(new Vector3(-0.577, -0.077, 0.339)) < 0.01, at.toArray().join());
+    const looking = new Vector3(0, 0, -1).transformDirection(camera.object.matrixWorld);
+    assert.ok(looking.x < -0.99, looking.toArray().join());
+});

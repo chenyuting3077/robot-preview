@@ -563,6 +563,19 @@ function notShownTypes(specs, shownVolumes) {
     return [...types].sort((a, b) => b[1] - a[1]);
 }
 
+// Kit keeps the viewport's camera in customLayerData, which three's USDA parser drops; a crate layer's is not read.
+function boundCamera(bytes) {
+    if (isCrate(bytes)) return undefined;
+    const text = new TextDecoder().decode(bytes.subarray(0, 1 << 16));
+    return text.slice(0, text.search(/^(def|over|class)\b/m) >>> 0).match(/\bstring\s+boundCamera\s*=\s*"([^"]+)"/)?.[1];
+}
+
+// A Camera prim no product or binding names is often a robot's sensor, not where its stage is looked at from.
+function stageCamera(specs, bound) {
+    const products = Object.keys(specs).filter(path => specs[path].fields.typeName === 'RenderProduct');
+    return [...products.map(path => specs[`${path}.camera`]?.fields.targetPaths?.[0]), bound].find(path => specs[path]?.fields.typeName === 'Camera');
+}
+
 export async function composeUsd(bytes, basePath = '', read = noFile) {
     const missing = [];
     const assets = {};
@@ -591,9 +604,15 @@ export async function composeUsd(bytes, basePath = '', read = noFile) {
     });
     const gaussians = [];
     const nurecVolumes = [];
+    const cameraPath = stageCamera(specs, boundCamera(bytes));
+    let camera = null;
     const walk = (object, path) => {
         for (const child of [...object.children]) {
             const childPath = `${path}/${child.name}`;
+            if (childPath === cameraPath) {
+                const focus = specs[`${childPath}.omni:kit:centerOfInterest`]?.fields.default;
+                camera = { object: child, focus: focus ? Math.hypot(...focus) : null };
+            }
             const type = specs[childPath]?.fields.typeName ?? '';
             child.userData.usdType = type;
             if (specs[`${childPath}.visibility`]?.fields.default === 'invisible') child.visible = false;
@@ -639,6 +658,7 @@ export async function composeUsd(bytes, basePath = '', read = noFile) {
         group,
         upAxis: data.specsByPath['/']?.fields.upAxis,
         metersPerUnit: authoredUnit ?? 0.01,
+        camera,
         missing: missing.map(displayPath),
         missingMaterials: [...composer.missingMaterials],
         notShown: notShownTypes(specs, shownVolumes),

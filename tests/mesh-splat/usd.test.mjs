@@ -525,6 +525,50 @@ test('a stage without metersPerUnit is drawn in centimeters, as the USD spec rea
     assert.deepEqual(await width('    metersPerUnit = 1'), [100, 1]);
 });
 
+// Where a stage camera stands and looks, in the stage's frame.
+function cameraPose({ group, camera }) {
+    group.updateMatrixWorld(true);
+    const { object } = camera;
+    const position = object.getWorldPosition(new Vector3()).toArray().map(v => +v.toFixed(3));
+    const looking = new Vector3(0, 0, -1).transformDirection(object.matrixWorld).toArray().map(v => +v.toFixed(3) || 0);
+    return { name: object.name, position, looking, focus: camera.focus };
+}
+
+const RIG = `def Xform "Rig"
+{
+    double3 xformOp:translate.timeSamples = {
+        0: (1, 2, 0),
+        5: (9, 9, 9),
+    }
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    def Camera "Front"
+    {
+        double3 xformOp:translate = (0, 0, 3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+    def Camera "Back"
+    {
+        float3 xformOp:rotateXYZ = (0, 180, 0)
+        custom vector3d omni:kit:centerOfInterest = (0, 0, -4)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+}
+`;
+const product = (name, camera) => `    def RenderProduct "${name}"\n    {\n        rel camera = <${camera}>\n    }\n`;
+const stage = (header, render) => new TextEncoder().encode(`#usda 1.0\n(\n${header}    metersPerUnit = 1\n)\n${RIG}def Scope "Render"\n{\n${render}}\n`);
+
+test('a stage opens from the camera of its first RenderProduct whose camera is on the stage, at time 0', async () => {
+    const result = await composeUsd(stage('', product('Gone', '/OmniverseKit_Persp') + product('B', '/Rig/Back') + product('F', '/Rig/Front')));
+    assert.deepEqual(cameraPose(result), { name: 'Back', position: [1, 2, 0], looking: [0, 0, 1], focus: 4 });
+});
+
+test('without a RenderProduct camera a stage opens from the camera its layer binds', async () => {
+    const bound = '    customLayerData = {\n        dictionary cameraSettings = {\n            string boundCamera = "/Rig/Front"\n        }\n    }\n';
+    assert.deepEqual(cameraPose(await composeUsd(stage(bound, product('Gone', '/OmniverseKit_Persp')))), { name: 'Front', position: [1, 2, 3], looking: [0, 0, -1], focus: null });
+    // A Camera prim alone, such as a robot's sensor, is not where a stage opens.
+    assert.equal((await composeUsd(stage('', ''))).camera, null);
+});
+
 test('triangulateTrisQuads matches three for triangles and quads, and leaves the rest to it', () => {
     const indices = [0, 1, 2, 3, 4, 5, 6, 1, 7, 8];
     const counts = [4, 3, 3];
