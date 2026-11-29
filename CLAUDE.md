@@ -3,7 +3,7 @@
 - 新 worktree 先 `pnpm install`（postinstall 會裝 mesh-splat 的套件）和 `pnpm run build`，`pnpm test` 才會過。
 - `pnpm test`；`pnpm test:e2e` 和 `tests/e2e/*.mjs` 要 Node 22（`npx -y -p node@22 node …`）；`webview.mjs`、`mesh-splat.mjs` 整套都要幾分鐘，迭代時用 `ONLY=<regex>` 只跑相關的（用法在檔頭）。
 - 在真的 VS Code 裡量測或截圖：`tests/e2e/vscode.mjs`，用法和環境變數在檔頭；設 `EXT_DIR` 可以直接測 build 出來的版本，不用打包安裝。
-- 遠端檢查（#26、#42）：`tests/remote/.devcontainer` 是 Dev Container；`vscode.mjs` 的 `FOLDER=` 接 `vscode-remote://` URI，`EDIT=` 量改檔後重新載入。
+- 遠端檢查（#26、#42）：`tests/remote/.devcontainer` 是 Dev Container；`vscode.mjs` 的 `FOLDER=` 接 `vscode-remote://` URI，`EDIT=` 量改檔後重新載入；從 SSH 在 Windows（WSL）上跑用 `tests/remote/vscode-in-session.ps1`。
 - 重錄宣傳頁的 GIF 與截圖：`scripts/capture-samples.py` 建樣本，再跑 `tests/e2e/capture.mjs`（用法在檔頭）。
 - 量測用的大檔在 `test-files/`，對應 `docs/mesh-splat.md` 的表格；URDF 量測用的 ROS package 用 `scripts/fetch-robot-packages.sh` 抓到 `test-files/urdf/`。
 - 和 ROS 2 xacro 逐元素比對展開結果：`scripts/xacro-vs-ros.mjs`（用法在檔頭，不需要 Docker）。

@@ -162,13 +162,15 @@ if (process.env.DETAIL) {
 // EDIT=<shell command> changes the file once it is shown, and times until the view holds a new model or info table.
 let reloaded;
 if (process.env.EDIT) {
-    const view = `(() => { const doc = document.getElementById('active-frame').contentDocument, w = doc.defaultView;
-        const now = [w.app?.currentModel, doc.getElementById('info-table')?.innerText];
-        w.__before ??= now; return now[0] !== w.__before[0] || now[1] !== w.__before[1]; })()`;
-    await evaluate(send, view);
+    // A reload may replace the page, so what it showed before is kept here, and a URDF model is marked as seen.
+    const view = `(() => { const doc = document.getElementById('active-frame').contentDocument, model = doc.defaultView.app?.currentModel;
+        const fresh = !!model && !model.__seen; if (model) model.__seen = true;
+        return { fresh, info: doc.getElementById('info-table')?.innerText, loading: !doc.getElementById('loading-indicator')?.hidden }; })()`;
+    const before = await evaluate(send, view);
+    const changed = async () => { const now = await evaluate(send, view); return now && (now.fresh || (!now.loading && now.info && now.info !== before.info)); };
     const editStart = Date.now();
     execSync(process.env.EDIT);
-    while (!(await evaluate(send, view)) && Date.now() - editStart < 30000) await sleep(100);
+    while (!(await changed()) && Date.now() - editStart < 30000) await sleep(100);
     reloaded = Date.now() - editStart < 30000 ? (Date.now() - editStart) / 1000 : 'no reload in 30 s';
 }
 sampling = false;
