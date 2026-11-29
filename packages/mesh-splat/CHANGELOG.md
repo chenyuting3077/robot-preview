@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Marketplace page points Gaussian splats in USD, such as NVIDIA's NuRec scenes for Isaac Sim, to Robot Preview: USD Viewer.
+
 ## 0.9.0
 
 - Settings for the defaults a view opens with: `robotPreviewMeshSplat.background` (`theme`, or a fixed color such as `#ffffff` for figures, also used in screenshots), `.pointSize` (1 / 2 / 4) and `.upAxis` (`auto` follows the format). Changing them updates open views, except a control already changed in that view; an up axis chosen for a file still wins.

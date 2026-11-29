@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Marketplace page shows NVIDIA's NuRec cafe reconstruction for Isaac Sim (2.3M Gaussians) beside the Franka, and says a scene recorded from inside opens framed from outside, to fly in with `W` `A` `S` `D`.
+
 ## 0.5.0
 
 - A `.usda` editor has a preview button at the top right, and the Explorer menu an *Open 3D Preview* entry, that open the stage's view.
