@@ -1421,6 +1421,47 @@ if (want('empty')) {
     fs.rmSync(emptyDir, { recursive: true, force: true });
 }
 
+// Past 10M points the view says it shows a sample, with Load detail in view beside it; hiding the cloud hides that.
+if (want('sampled')) {
+    const sampledDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-splat-sampled-'));
+    const big = path.join(sampledDir, 'big.pcd');
+    const count = 10_000_500;
+    const header = Buffer.from(`VERSION .7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\nWIDTH ${count}\nHEIGHT 1\nVIEWPOINT 0 0 0 1 0 0 0\nPOINTS ${count}\nDATA binary\n`);
+    const xyz = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) { xyz[3 * i] = (i % 3163) / 3163; xyz[3 * i + 1] = Math.floor(i / 3163) / 3163; }
+    fs.writeFileSync(big, Buffer.concat([header, Buffer.from(xyz.buffer)]));
+    const small = path.join(sampledDir, 'small.xyz');
+    fs.writeFileSync(small, '0 0 0\n1 1 1\n');
+    const look = async (key, html) => {
+        pages.set(`/page/${key}`, html.replaceAll('vscode-webview:', "'self'"));
+        await send('Page.navigate', { url: `${origin}/page/${key}` });
+        for (let i = 0; i < 300 && await evaluate("!document.getElementById('loading-indicator') || !document.getElementById('loading-indicator').hidden"); i++) await sleep(100);
+        return evaluate("({ badge: !document.getElementById('sampled-badge').hidden, text: document.getElementById('sampled-text').textContent, button: document.getElementById('detail-btn').parentElement.id })");
+    };
+    const alone = await look('sampled-big', await htmlFor(big));
+    const plain = await look('sampled-small', await htmlFor(small));
+    const panel = panels.get('big.pcd');
+    await evaluate('sessionStorage.clear()');
+    await panel.listener({ type: 'addPaths', uris: [pathToFileURL(small).href] });
+    await look('sampled-both', panel.webview.html);
+    await evaluate("document.getElementById('panes-btn').click()");
+    await sleep(300);
+    const overlap = await evaluate(`(() => {
+        const a = document.getElementById('sampled-badge').getBoundingClientRect();
+        return [...document.querySelectorAll('.pane-label')].filter(label => !label.hidden).some(label => {
+            const b = label.getBoundingClientRect();
+            return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        });
+    })()`);
+    await evaluate("document.querySelectorAll('#stage-panel .prim-row')[0].querySelector('.prim-eye').click()");
+    await sleep(300);
+    const hidden = await evaluate("!document.getElementById('sampled-badge').hidden");
+    const ok = alone.badge && alone.button === 'sampled-badge' && /10/.test(alone.text) && !plain.badge && !overlap && !hidden;
+    results.push(ok);
+    console.log(`${ok ? 'PASS' : 'FAIL'} sampled big.pcd ${JSON.stringify(alone)}, small.xyz ${JSON.stringify(plain)}, split overlaps a pane label ${overlap}, big hidden badge ${hidden}`);
+    fs.rmSync(sampledDir, { recursive: true, force: true });
+}
+
 // #25: a background color set in the settings fills the view and its screenshot, and a theme change leaves it.
 if (want('background')) {
     const bgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-splat-background-'));

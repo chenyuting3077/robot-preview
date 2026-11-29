@@ -70,5 +70,6 @@ test('denseCore keeps an even cloud whole and frames a room inside a thin shell'
     };
     const core = shell(3000);
     for (let a = 0; a < 3; a++) assert.ok(core.max[a] - core.min[a] < 5, `axis ${a}: ${core.min[a]}..${core.max[a]}`);
-    assert.ok(shell(500).max[0] - shell(500).min[0] > 90);
+    const thin = shell(500);
+    assert.ok(thin.max[0] - thin.min[0] > 90);
 });
