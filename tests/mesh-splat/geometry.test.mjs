@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../../packages/mesh-splat/node_modules/three/build/three.module.js';
-import { flatNormals, percentile, heights } from '../../packages/mesh-splat/webview/geometry.mjs';
+import { flatNormals, percentile, heights, denseCore } from '../../packages/mesh-splat/webview/geometry.mjs';
 import { colorize, colorRange } from '../../packages/mesh-splat/webview/color.mjs';
 
 test('flatNormals equals computeVertexNormals on non-indexed triangles', () => {
@@ -50,3 +50,25 @@ test('heights follow the placing matrix; colorRange spans every list', () => {
     assert.ok(low < 5 && high > 140);
 });
 
+
+test('denseCore keeps an even cloud whole and frames a room inside a thin shell', () => {
+    const even = [0, 1, 2].map(a => Float32Array.from({ length: 4096 }, (_, i) => ((i >> (4 * a)) & 15) / 16 * 10));
+    assert.deepEqual(denseCore(even, 4096, [0, 0, 0], [10, 10, 10], 16), { min: [0, 0, 0], max: [10, 10, 10] });
+    // A 2 m room at the origin inside a sphere 50 m out; with less than half the points the room is not taken alone.
+    const shell = room => {
+        const n = room + 1000;
+        const axes = [0, 1, 2].map(() => new Float32Array(n));
+        for (let i = 0; i < n; i++) {
+            const u = Math.sin(i * 12.9898) * 43758.5453 % 1, v = Math.sin(i * 78.233) * 12345.678 % 1, w = Math.sin(i * 39.425) * 24634.6345 % 1;
+            if (i < room) [u, v, w].forEach((value, a) => { axes[a][i] = value; });
+            else {
+                const z = v, r = Math.sqrt(1 - z * z), phi = Math.PI * u;
+                [50 * r * Math.cos(phi), 50 * r * Math.sin(phi), 50 * z].forEach((value, a) => { axes[a][i] = value; });
+            }
+        }
+        return denseCore(axes, n, [-50, -50, -50], [50, 50, 50]);
+    };
+    const core = shell(3000);
+    for (let a = 0; a < 3; a++) assert.ok(core.max[a] - core.min[a] < 5, `axis ${a}: ${core.min[a]}..${core.max[a]}`);
+    assert.ok(shell(500).max[0] - shell(500).min[0] > 90);
+});

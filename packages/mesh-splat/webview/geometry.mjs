@@ -68,6 +68,41 @@ export function percentile(values, q) {
     return values[k];
 }
 
+// The box of the densest grid cells holding `share` of the points: a splat recorded from inside packs its room close.
+export function denseCore(axes, count, min, max, cells = 64, share = 0.5) {
+    const size = [0, 1, 2].map(a => (max[a] - min[a]) / cells || 1);
+    const counts = new Uint32Array(cells ** 3);
+    for (let i = 0; i < count; i++) {
+        let key = 0;
+        for (let a = 0; a < 3; a++) {
+            const cell = Math.floor((axes[a][i] - min[a]) / size[a]);
+            if (!(cell >= 0 && cell < cells)) { key = -1; break; }
+            key = key * cells + cell;
+        }
+        if (key >= 0) counts[key]++;
+    }
+    const filled = [];
+    for (let key = 0; key < counts.length; key++) if (counts[key]) filled.push(key);
+    filled.sort((a, b) => counts[b] - counts[a]);
+    if (!filled.length) return { min, max };
+    let held = 0, cut = 0;
+    for (const key of filled) {
+        held += counts[key];
+        cut = counts[key];
+        if (held >= share * count) break;
+    }
+    // Cells as full as the last one taken come too, so an even cloud keeps its whole box.
+    const lo = [cells, cells, cells], hi = [0, 0, 0];
+    for (const key of filled) {
+        if (counts[key] < cut) break;
+        [Math.floor(key / cells / cells), Math.floor(key / cells) % cells, key % cells].forEach((cell, a) => {
+            lo[a] = Math.min(lo[a], cell);
+            hi[a] = Math.max(hi[a], cell + 1);
+        });
+    }
+    return { min: lo.map((cell, a) => min[a] + cell * size[a]), max: hi.map((cell, a) => min[a] + cell * size[a]) };
+}
+
 export function grown(array, minLength = 0) {
     const bigger = new array.constructor(Math.max(array.length * 2, minLength));
     bigger.set(array);

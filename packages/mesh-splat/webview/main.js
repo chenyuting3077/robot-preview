@@ -15,7 +15,7 @@ import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js';
 import { PCDLoader } from 'three/examples/jsm/loaders/PCDLoader.js';
 import { TDSLoader } from 'three/examples/jsm/loaders/TDSLoader.js';
 import { readPlyHeader, plyKind, addMissingScale, readPlyPoints, readPlyMesh } from './ply.mjs';
-import { flatNormals, percentile, grown } from './geometry.mjs';
+import { flatNormals, percentile, grown, denseCore } from './geometry.mjs';
 import { createCloudColors, assignHues, distanceMode, distanceRef } from './cloud-colors.mjs';
 import { distanceStats, defaultTolerance } from './distance.mjs';
 import { UP, relativeUp } from './up.mjs';
@@ -126,6 +126,7 @@ scene.add(root);
 // In list order, so walking the scene meets the files in the order of their rows.
 for (const file of files) root.add(file.group);
 let localBox = null;
+let localCore = null;
 const FIELD_LABELS = { intensity: 'colorIntensity', classification: 'fieldClassification', return_number: 'fieldReturnNumber', gps_time: 'fieldGpsTime', point_source_id: 'fieldPointSourceId' };
 const fieldLabel = name => (FIELD_LABELS[name] ? t(FIELD_LABELS[name]) : name);
 // Splats (and Spark's renderer, a mesh) and map planes keep their own look.
@@ -1082,29 +1083,35 @@ const LOADERS = {
     yml: loadMapYaml
 };
 
-function splatBox(splat) {
-    let axes = [0, 1, 2].map(() => new Float32Array(splat.packedSplats?.numSplats || splat.numSplats || 1024));
-    let count = 0;
-    splat.forEachSplat((index, center) => {
-        if (index >= axes[0].length) axes = axes.map(values => grown(values, index + 1));
-        axes[0][index] = center.x;
-        axes[1][index] = center.y;
-        axes[2][index] = center.z;
-        count = Math.max(count, index + 1);
-    });
-    const box = new THREE.Box3(
-        new THREE.Vector3(...axes.map(values => percentile(values.subarray(0, count), 0.02))),
-        new THREE.Vector3(...axes.map(values => percentile(values.subarray(0, count), 0.98)))
-    );
+// A splat's 2nd-98th percentile box, and its dense core (#63), in its own frame.
+const splatBoxes = new WeakMap();
+function splatBox(splat, core) {
+    if (!splatBoxes.has(splat)) {
+        let axes = [0, 1, 2].map(() => new Float32Array(splat.packedSplats?.numSplats || splat.numSplats || 1024));
+        let count = 0;
+        splat.forEachSplat((index, center) => {
+            if (index >= axes[0].length) axes = axes.map(values => grown(values, index + 1));
+            axes[0][index] = center.x;
+            axes[1][index] = center.y;
+            axes[2][index] = center.z;
+            count = Math.max(count, index + 1);
+        });
+        // percentile reorders what it is given, and the core needs each splat's axes still together.
+        const min = axes.map(values => percentile(values.slice(0, count), 0.02));
+        const max = axes.map(values => percentile(values.slice(0, count), 0.98));
+        const dense = denseCore(axes, count, min, max);
+        const box = (low, high) => new THREE.Box3(new THREE.Vector3(...low), new THREE.Vector3(...high));
+        splatBoxes.set(splat, { full: box(min, max), core: box(dense.min, dense.max) });
+    }
     splat.updateWorldMatrix(true, false);
-    return box.applyMatrix4(splat.matrixWorld);
+    return splatBoxes.get(splat)[core ? 'core' : 'full'].clone().applyMatrix4(splat.matrixWorld);
 }
 
-function boxOf(object) {
+function boxOf(object, core = false) {
     const box = new THREE.Box3();
     object.updateWorldMatrix(true, true);
     object.traverseVisible(child => {
-        if (child.userData.splat) box.union(splatBox(child));
+        if (child.userData.splat) box.union(splatBox(child, core));
         else if (child.isMesh || child.isPoints) box.expandByObject(child);
     });
     return box;
@@ -1112,6 +1119,20 @@ function boxOf(object) {
 
 function frame() {
     const box = viewBox();
+    const core = viewBox(localCore);
+    const across = of => of.getSize(new THREE.Vector3()).length();
+    // A splat recorded from inside is seen from its dense core; from outside its shell or floaters hide the room (docs/mesh-splat.md).
+    if (across(core) < across(box) / 3) {
+        const inside = core.getCenter(new THREE.Vector3());
+        const reach = across(core) / 2;
+        camera.near = reach / 1000;
+        camera.far = across(box) * 10;
+        camera.updateProjectionMatrix();
+        camera.position.copy(inside);
+        controls.target.copy(inside).add(new THREE.Vector3(-1, 0, -1).normalize().multiplyScalar(reach / 10));
+        controls.update();
+        return;
+    }
     const center = box.getCenter(new THREE.Vector3());
     const distance = fitDistance(camera, Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1e-3));
     camera.near = distance / 1000;
@@ -1209,13 +1230,13 @@ let cloudGround = null;
 // Axes left off only because this cloud's origin is far stay in the saved helpers, so the next cloud still gets them.
 let axesHeldBack = false;
 const axesLength = () => localBox.getSize(new THREE.Vector3()).length() * 0.25 || 1;
-function modelBox() {
+function modelBox(local = localBox) {
     root.updateMatrixWorld(true);
-    return localBox.clone().applyMatrix4(root.matrixWorld);
+    return local.clone().applyMatrix4(root.matrixWorld);
 }
 
-function viewBox() {
-    const box = modelBox();
+function viewBox(local) {
+    const box = modelBox(local);
     // root only rotates about the origin, so the file's up = 0 is the scene's y = 0.
     if (cloudGround === 0) box.expandByPoint(box.getCenter(new THREE.Vector3()).setY(0));
     return box;
@@ -1510,10 +1531,13 @@ function setupUi(hasMesh, hasPoints, up) {
 
 // Hiding every file keeps the last box for the grid and F.
 function updateBox() {
-    const box = new THREE.Box3();
-    for (const file of files) if (file.box && file.group.visible) box.union(file.box);
+    const box = new THREE.Box3(), core = new THREE.Box3();
+    for (const file of files) if (file.box && file.group.visible) {
+        box.union(file.box);
+        core.union(file.core);
+    }
     // A file with no points or faces still frames, around the origin.
-    if (!box.isEmpty() || !localBox) localBox = box;
+    if (!box.isEmpty() || !localBox) [localBox, localCore] = [box, core];
 }
 
 // Hiding or showing a file refits the grid, axes and bounds to what is shown; the camera stays.
@@ -1701,6 +1725,7 @@ async function loadFile(file) {
         // Once, in the file's own frame: a splat's box takes a pass over every splat, and every refit would repeat it.
         root.updateMatrixWorld(true);
         file.ownBox = boxOf(file.group).applyMatrix4(root.matrixWorld.clone().invert());
+        file.ownCore = boxOf(file.group, true).applyMatrix4(root.matrixWorld.clone().invert());
         // A map's plane is two triangles; its Info rows are its cells and meters.
         if (object.userData.map) return;
         Object.assign(file.info, stats(object));
@@ -1770,7 +1795,9 @@ async function setupView(shown) {
     const frameUp = lead?.object.userData.up ?? '+Z';
     for (const file of shown) {
         file.group.quaternion.copy(relativeUp(frameUp, file.object.userData.up ?? '+Z'));
-        file.box = file.ownBox.clone().applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(file.group.quaternion));
+        const turn = new THREE.Matrix4().makeRotationFromQuaternion(file.group.quaternion);
+        file.box = file.ownBox.clone().applyMatrix4(turn);
+        file.core = file.ownCore.clone().applyMatrix4(turn);
     }
     // Point-cloud and map defaults follow the opened file; a map's plane takes no display mode (its info has no faces).
     isMap = Boolean(lead?.object.userData.map);
