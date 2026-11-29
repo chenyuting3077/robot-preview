@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - A Gaussian splat recorded from inside (a NuRec scene saved as a 3DGS PLY) opens from inside its dense core, looking out, instead of framed from outside its far background.
 - A point cloud past 10M points says it shows an even sample in a label at the bottom left of the view, with *Load detail in view* beside it (in the Display menu before).
