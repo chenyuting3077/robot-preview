@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A point cloud past 10M points says it shows an even sample in a label at the bottom left of the view, with *Load detail in view* beside it (in the Display menu before).
+
 ## 0.9.1
 
 - The Marketplace page points Gaussian splats in USD, such as NVIDIA's NuRec scenes for Isaac Sim, to Robot Preview: USD Viewer.

@@ -10,7 +10,7 @@ Click the file. Text formats that people also edit (`.obj` `.gltf` `.dae` `.wrl`
 
 ## Highlights
 
-- **Large point clouds**: a 1.2 GB, 39M-point PCD opens in about 5 s and orbits at 21 fps. Past 10M points, *Load detail in view* (Display menu) reads more points where the camera looks.
+- **Large point clouds**: a 1.2 GB, 39M-point PCD opens in about 5 s and orbits at 21 fps. Past 10M points an even sample shows, and *Load detail in view* beside its label reads more points where the camera looks.
 - **Fast STEP**: a 39 MB assembly opens in about 3 s and a 161 MB one in about 16 s; unchanged files reopen from cache in about 1 s.
 - **3DGS and 2DGS**: 2D Gaussian splatting PLY renders as flat discs, and 881k splats show in about 2 s at 60 fps.
 - **Large meshes**: a 181 MB, 4.5M-face binary PLY opens in about 2 s.
