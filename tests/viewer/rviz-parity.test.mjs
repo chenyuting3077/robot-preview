@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import * as THREE from 'three';
 import { ModelLoaderFactory } from '../../src/loaders/ModelLoaderFactory.js';
 import { clampToLimits } from '../../src/models/UnifiedRobotModel.js';
+import { SDFAdapter } from '../../src/adapters/SDFAdapter.js';
 
 const dir = new URL('../fixtures/rviz-parity/', import.meta.url);
 const read = name => new File([fs.readFileSync(new URL(name, dir))], name.split('/').pop());
@@ -73,6 +74,17 @@ test('STL keeps its axes; glTF is turned from Y-up to Z-up and placed by the vis
     assert.ok(Math.abs(gltf.max.z - gltf.min.z - 0.3) < 1e-6, 'glTF wedge stands 0.3 along z');
     assert.ok(Math.abs(gltf.min.z - (-0.15 + 0.05)) < 1e-6, 'origin z offset applied');
     assert.ok(Math.abs(gltf.min.x - 0.4) < 1e-6 && Math.abs(gltf.max.x - 0.6) < 1e-6, 'slope faces -x like the STL');
+});
+
+test('an SDF keeps a glTF\'s own axes, as Gazebo does (#60)', async () => {
+    const sdf = `<sdf version="1.9"><model name="m"><link name="l"><visual name="v"><geometry><mesh><uri>meshes/wedge.gltf</uri></mesh></geometry></visual></link></model></sdf>`;
+    const sdfModel = await SDFAdapter.parse(sdf, '/ws/model.sdf', new Map([['/ws/meshes/wedge.gltf', read('meshes/wedge.gltf')]]));
+    await sdfModel.meshesReady;
+    sdfModel.threeObject.updateMatrixWorld(true);
+    const meshes = [];
+    sdfModel.threeObject.traverse(o => o.isMesh && meshes.push(o));
+    const box = new THREE.Box3().setFromObject(meshes[0]);
+    assert.ok(Math.abs(box.max.y - box.min.y - 0.3) < 1e-6, 'glTF wedge stands 0.3 along y');
 });
 
 test('continuous joints turn past their parsed 0..0 limits', () => {

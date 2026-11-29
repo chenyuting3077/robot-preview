@@ -145,7 +145,8 @@ export class SDFAdapter {
         const { urdf, files, missingIncludes } = await this.toURDF(content, fileName, fileMap);
         const map = new Map(fileMap || []);
         for (const [key, file] of files) map.set(key, file);
-        const model = await ModelLoaderFactory.loadURDF(urdf, fileName, map);
+        // Gazebo keeps a glTF's own axes, unlike RViz (gz-common AssimpLoader, #60).
+        const model = await ModelLoaderFactory.loadURDF(urdf, fileName, map, null, { gltfZUp: false });
         // The URDF checks follow ROS's parser, which never reads SDF.
         model.expandedUrdf = null;
         model.userData = { ...model.userData, format: 'sdf' };

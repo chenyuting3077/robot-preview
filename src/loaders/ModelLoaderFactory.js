@@ -136,8 +136,9 @@ export class ModelLoaderFactory {
      * @param {string} fileName - URDF file key in fileMap (includes path)
      * @param {Map} fileMap - File map
      * @param {File} file - Original file object (optional)
+     * @param {{ gltfZUp?: boolean }} options - gltfZUp: turn glTF from Y-up to Z-up as RViz does
      */
-    static async loadURDF(content, fileName, fileMap = null, file = null) {
+    static async loadURDF(content, fileName, fileMap = null, file = null, { gltfZUp = true } = {}) {
         // Dynamically import urdf-loader
         let URDFLoader;
         try {
@@ -194,7 +195,7 @@ export class ModelLoaderFactory {
                             const ext = (file.name || path).toLowerCase().split('.').pop();
 
                             // Dynamically import corresponding loader and load file
-                            this.loadMeshFileAsync(file, ext, manager).then(meshObject => {
+                            this.loadMeshFileAsync(file, ext, manager, gltfZUp).then(meshObject => {
                                 if (meshObject) {
                                     done(meshObject, null);
                                 } else {
@@ -472,10 +473,15 @@ export class ModelLoaderFactory {
      * @param {File} file - File object
      * @param {string} ext - File extension
      * @param {THREE.LoadingManager} manager - Three.js loading manager
+     * @param {boolean} gltfZUp - Turn glTF from Y-up to Z-up
      * @returns {Promise<THREE.Group|THREE.Mesh|null>}
      */
-    static loadMeshFileAsync(file, ext, manager) {
-        return cachedMeshParse(file, () => this.parseMeshFileAsync(file, ext, manager));
+    static async loadMeshFileAsync(file, ext, manager, gltfZUp = true) {
+        const mesh = await cachedMeshParse(file, () => this.parseMeshFileAsync(file, ext, manager));
+        if (!mesh || (ext !== 'gltf' && ext !== 'glb')) return mesh;
+        // RViz turns glTF's Y-up into ROS Z-up (ros2/rviz#1482); urdf-loader resets the returned object's rotation, so the turn sits on a wrapper.
+        if (gltfZUp) mesh.rotation.x = Math.PI / 2;
+        return new THREE.Group().add(mesh);
     }
 
     static async parseMeshFileAsync(file, ext, manager) {
@@ -542,9 +548,7 @@ export class ModelLoaderFactory {
                     const gltfModel = await new Promise((resolve, reject) => {
                         gltfLoader.load(blobUrl, resolve, undefined, reject);
                     });
-                    // RViz turns glTF's Y-up into ROS Z-up (ros2/rviz#1482); urdf-loader resets the returned object's rotation, so the turn sits on a wrapper.
-                    gltfModel.scene.rotation.x = Math.PI / 2;
-                    meshObject = new THREE.Group().add(gltfModel.scene);
+                    meshObject = gltfModel.scene;
                     break;
                 }
 
