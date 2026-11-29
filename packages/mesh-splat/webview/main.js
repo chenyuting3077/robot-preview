@@ -876,13 +876,14 @@ async function loadUsd(info, file) {
         if (!response.ok) throw new Error(response.statusText);
         return new Uint8Array(await response.arrayBuffer());
     };
-    const { group, gaussians, missing, missingMaterials, notShown, upAxis, metersPerUnit } = await composeUsd(await file.bytes(), new URL('.', new URL(file.src, location.href)).href, read);
+    const { group, gaussians, missing, missingMaterials, notShown, upAxis, metersPerUnit, camera: stageCamera } = await composeUsd(await file.bytes(), new URL('.', new URL(file.src, location.href)).href, read);
     info.format = 'USD';
     info.notLoaded = missing.join(', ');
     info.missingMaterials = missingMaterials.join(', ');
     info.notShown = notShown.map(([type, count]) => `${type} ×${count}`).join(', ');
     file.viewScale = metersPerUnit;
     file.metersPerUnit = metersPerUnit;
+    file.stageCamera = stageCamera;
     info.unit = unitName(file.metersPerUnit);
     for (const { object, ply } of gaussians) object.add(await loadSplat(ply, info, 'gaussians.ply'));
     // Its prims are rows of the Stage panel, which setupStage builds once every file has loaded.
@@ -1121,6 +1122,13 @@ function frame() {
         camera.position.copy(center).add(new THREE.Vector3(run / Math.SQRT2, slope * run - below, run / Math.SQRT2));
     }
     controls.target.copy(center);
+    controls.update();
+}
+
+function viewFrom({ object, focus }) {
+    object.updateWorldMatrix(true, false);
+    camera.position.copy(object.getWorldPosition(new THREE.Vector3()));
+    controls.target.copy(focus ? object.localToWorld(new THREE.Vector3(0, 0, -focus)) : new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld).add(camera.position));
     controls.update();
 }
 
@@ -1769,7 +1777,7 @@ async function setupView(shown) {
         controls.target.set(tx, ty, tz);
         controls.update();
         coverFiles();
-    }
+    } else if (lead?.stageCamera) viewFrom(lead.stageCamera);
     // The view kept over an added or removed file wins over the helpers last left for this kind of model.
     // A cloud's axes are held back (still kept as on) while its origin is past camera.far.
     const originNear = camera.position.length() <= camera.far;

@@ -142,6 +142,8 @@ function fixtures(dir) {
         'gauss2d.ply': splatPly(['scale_0', 'scale_1']),
         'fields.ply': `ply\nformat ascii 1.0\nelement vertex 2000\nproperty float x\nproperty float y\nproperty float z\nproperty float confidence\nend_header\n${Array.from({ length: 2000 }, (_, i) => { const r = Math.sqrt(i / 2000), t = i * 2.399; return `${r * Math.cos(t)} ${r * Math.sin(t)} 0 ${i / 2000}`; }).join('\n')}\n`,
         'scene.usda': `#usda 1.0\n(\n    upAxis = "Z"\n    defaultPrim = "World"\n)\ndef Xform "World"\n{\n    def Mesh "Tri"\n    {\n        int[] faceVertexCounts = [3]\n        int[] faceVertexIndices = [0, 1, 2]\n        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\n    }\n    def Mesh "Hidden"\n    {\n        token visibility = "invisible"\n        int[] faceVertexCounts = [3]\n        int[] faceVertexIndices = [0, 1, 2]\n        point3f[] points = [(50, 0, 0), (51, 0, 0), (50, 1, 0)]\n    }\n    def ParticleField3DGaussianSplat "Gaussians"\n    {\n        point3f[] positions = [(0, 0, 1), (1, 0, 1), (0, 1, 1), (1, 1, 1)]\n        quatf[] orientations = [(1, 0, 0, 0), (1, 0, 0, 0), (1, 0, 0, 0), (1, 0, 0, 0)]\n        float3[] scales = [(0.1, 0.1, 0.1), (0.1, 0.1, 0.1), (0.1, 0.1, 0.1), (0.1, 0.1, 0.1)]\n        float[] opacities = [0.9, 0.9, 0.9, 0.9]\n        int radiance:sphericalHarmonicsDegree = 0\n        float3[] radiance:sphericalHarmonicsCoefficients = [(1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)]\n    }\n}\n`,
+        // Z-up, its camera at (5, 0, 1) looking -X with +Z up; the view's frame is Y-up, so (5, 1, 0) looking -X there.
+        'stage-camera.usda': `#usda 1.0\n(\n    upAxis = "Z"\n    metersPerUnit = 1\n)\ndef Mesh "Quad"\n{\n    int[] faceVertexCounts = [4]\n    int[] faceVertexIndices = [0, 1, 2, 3]\n    point3f[] points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]\n}\ndef Camera "Eye"\n{\n    matrix4d xformOp:transform = ( (0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 0), (5, 0, 1, 1) )\n    uniform token[] xformOpOrder = ["xformOp:transform"]\n}\ndef Scope "Render"\n{\n    def RenderProduct "View"\n    {\n        rel camera = </Eye>\n    }\n}\n`,
         'scan.bin': lidarScan(3000),
         'utm.las': lasDisc(3000),
         'utm-disc.laz': fs.readFileSync(new URL('../fixtures/las/utm-disc.laz', import.meta.url)),
@@ -749,6 +751,32 @@ for (const file of [...files, ...files.filter(file => CAD.test(file))].filter(fi
                 requestAnimationFrame(tick);
             })`);
             camera += ` perf ${JSON.stringify(perf)}`;
+        }
+        // A stage opens from its RenderProduct's camera; F frames the whole stage.
+        if (name === 'stage-camera.usda' && !state.error) {
+            const saved = async () => {
+                for (let i = 0; i < 30; i++) {
+                    const view = await evaluate("JSON.parse(sessionStorage.getItem('vscodeState') || 'null')?.camera");
+                    if (view) return view.map(v => +v.toFixed(3));
+                    await sleep(100);
+                }
+                return null;
+            };
+            const opened = await saved();
+            await evaluate("sessionStorage.removeItem('vscodeState')");
+            await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'f', code: 'KeyF', text: 'f' });
+            await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'f', code: 'KeyF' });
+            const framed = await saved();
+            // A page rendered again for an added or removed file keeps the view over the stage camera.
+            const page = pages.get(`/page/${name}`);
+            pages.set(`/page/${name}`, page.replace(/data-keep="[^"]*"/, 'data-keep="1"'));
+            await send('Page.navigate', { url: `${origin}/page/${name}` });
+            for (let i = 0; i < 100 && await evaluate("!document.getElementById('loading-indicator') || !document.getElementById('loading-indicator').hidden"); i++) await sleep(100);
+            await sleep(500);
+            const kept = await saved();
+            pages.set(`/page/${name}`, page);
+            state.cameraOk = JSON.stringify(opened?.slice(0, 6)) === '[5,1,0,4,1,0]' && framed?.[3] === 0 && framed?.[5] === 0 && framed?.[0] !== 5 && JSON.stringify(kept) === JSON.stringify(framed);
+            camera += ` opened ${JSON.stringify(opened?.slice(0, 6))} F ${JSON.stringify(framed?.slice(0, 6))} kept ${JSON.stringify(kept?.slice(0, 6))}`;
         }
         // A .bin of the wrong size shows why instead of a cloud.
         if (name === 'short.bin') {
