@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1
 
 - The Marketplace page points Gaussian splats in USD, such as NVIDIA's NuRec scenes for Isaac Sim, to Robot Preview: USD Viewer.
 
