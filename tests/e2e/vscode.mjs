@@ -4,10 +4,12 @@
 // Opens <file> in a real VS Code (own user-data-dir, the installed extensions) after the window is up, and
 // reports when the viewer finished loading, its info table, and how much each process grew over its
 // RSS before the file was opened. A second run with the same user-data-dir hits the STEP cache.
+// ORBIT=0 skips the orbit that measures fps, so SHOT shows the view the file opened with; SETTLE_S waits that long before the shot.
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [udir, file, port = '9339'] = process.argv.slice(2);
 const stage = name => process.stderr.write(`[${new Date().toISOString().slice(11, 19)}] ${name}\n`);
@@ -30,7 +32,7 @@ const listing = () => process.platform === 'win32'
     ? execSync(`powershell -NoProfile -Command "Get-CimInstance Win32_Process | % { '{0} {1} {2}' -f $_.ProcessId, [int]($_.WorkingSetSize / 1024), $_.CommandLine }"`).toString()
     : execSync('ps -eo pid=,rss=,args=').toString();
 const procs = () => new Map(listing().split(/\r?\n/)
-    .filter(l => l.includes(udir) && !l.includes('vscode.mjs')).map(l => l.trim().split(/\s+/))
+    .filter(l => l.includes(udir) && !l.includes(path.basename(fileURLToPath(import.meta.url)))).map(l => l.trim().split(/\s+/))
     .map(([pid, rss, ...args]) => [+pid, { rss: +rss, type: (args.join(' ').match(/--type=(\S+)/) || [, 'main'])[1] }]));
 // EXT_DIR (default ~/.vscode/extensions) lets a run use builds other than the installed ones.
 const MAC_CODE = '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code';
@@ -51,6 +53,15 @@ const LIMIT_MB = +(process.env.LIMIT_MB || 6000);
 const uriArgs = (target, flag) => target.includes('://') ? [flag, target] : [target];
 const folderArgs = process.env.FOLDER ? uriArgs(process.env.FOLDER, '--folder-uri') : [];
 await killAll();
+// A file VS Code opens as text (.usda, .obj, .yaml…) opens in the viewer its extension offers for it instead.
+const viewerFor = name => ['usd', 'mesh-splat'].flatMap(pkg => JSON.parse(fs.readFileSync(new URL(`../../packages/${pkg}/package.json`, import.meta.url))).contributes.customEditors)
+    .filter(editor => editor.priority === 'option').flatMap(editor => editor.selector.map(({ filenamePattern }) => [filenamePattern, editor.viewType]))
+    .find(([pattern]) => name.endsWith(pattern.slice(1)));
+const association = viewerFor(file.split(/[\\/]/).pop());
+if (association) {
+    fs.mkdirSync(`${udir}/User`, { recursive: true });
+    fs.writeFileSync(`${udir}/User/settings.json`, JSON.stringify({ 'workbench.editorAssociations': Object.fromEntries([association]) }));
+}
 stage('launch');
 
 code(['--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', `--remote-debugging-port=${port}`, '--new-window', ...folderArgs, ...(process.env.VSCODE_ARGS?.split(/\s+/).filter(Boolean) ?? [])]);
@@ -129,11 +140,13 @@ const [width, height] = await evaluate(send, `(() => { const w = document.getEle
     w.__frames = 0; w.__stop = false; const tick = () => { w.__frames++; if (!w.__stop) w.requestAnimationFrame(tick); }; w.requestAnimationFrame(tick);
     return [innerWidth, innerHeight]; })()`) ?? [0, 0];
 const mouse = (type, x) => send('Input.dispatchMouseEvent', { type, x, y: height / 2, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
-await mouse('mousePressed', width / 3);
+const orbit = process.env.ORBIT !== '0';
+if (orbit) await mouse('mousePressed', width / 3);
 const dragStart = Date.now();
-while (Date.now() - dragStart < 3000) { await mouse('mouseMoved', width / 3 + (Date.now() - dragStart) / 3000 * width / 3); await sleep(16); }
-await mouse('mouseReleased', width * 2 / 3);
-const fps = Math.round(await evaluate(send, `(() => { const w = document.getElementById('active-frame').contentWindow; w.__stop = true; return w.__frames; })()`) / ((Date.now() - dragStart) / 1000));
+while (orbit && Date.now() - dragStart < 3000) { await mouse('mouseMoved', width / 3 + (Date.now() - dragStart) / 3000 * width / 3); await sleep(16); }
+if (orbit) await mouse('mouseReleased', width * 2 / 3);
+const frames = await evaluate(send, `(() => { const w = document.getElementById('active-frame').contentWindow; w.__stop = true; return w.__frames; })()`);
+const fps = orbit ? Math.round(frames / ((Date.now() - dragStart) / 1000)) : undefined;
 // SHOT=<png> saves the workbench window, to look at what the viewer drew.
 async function screenshot(path) {
     const shot = await (await workbench())('Page.captureScreenshot', { format: 'png' });
@@ -189,6 +202,7 @@ if (process.env.HOVER) {
 }
 // EVAL=<expression> prints what it returns, evaluated in the viewer's document as `doc`, to measure the layout.
 if (process.env.EVAL) console.log(JSON.stringify(await evaluate(send, `(() => { const doc = document.getElementById('active-frame').contentDocument; return ${process.env.EVAL}; })()`)));
+await sleep(+(process.env.SETTLE_S || 0) * 1000);
 if (process.env.SHOT) await screenshot(process.env.SHOT);
 // With SPLIT, the cache the two editors wrote: one .meshopt for the file and no .part left over.
 let cache;
