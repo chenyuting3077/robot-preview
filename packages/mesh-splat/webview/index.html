@@ -118,6 +118,8 @@ canvas { display: block; }
 #measure-table:not(:empty) + #measure-foot { margin-top: 6px; }
 #measure-hint:empty { display: none; }
 #measure-foot .control-button { margin-left: auto; padding: 3px 8px; font-size: 11px; }
+#sampled-badge { position: fixed; left: 20px; bottom: 20px; display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; border-radius: 12px; font-size: 11px; color: var(--text-secondary); z-index: 100; }
+#sampled-badge .control-button { padding: 3px 8px; font-size: 11px; }
 #load-error { position: fixed; left: 16px; bottom: 16px; max-width: calc(100% - 32px); padding: 8px 12px; border-radius: 8px; background: rgba(200, 40, 40, 0.9); color: #fff; font: 12px/1.4 monospace; white-space: pre-wrap; z-index: 10000; }
 </style>
 </head>
@@ -140,7 +142,6 @@ canvas { display: block; }
       <button class="control-button" data-color="height" id="color-height" data-t="colorHeight"></button>
       <div id="color-fields"></div>
       <button class="control-button" data-color="solid" id="color-solid" data-t="colorSolid"></button>
-      <button class="control-button" id="detail-btn" data-t="detailInView" hidden></button>
       <div class="display-menu-separator" id="helper-separator"></div>
       <button class="control-button" data-helper="grid" data-t="grid"></button>
       <button class="control-button" data-helper="axes" data-t="axes"></button>
@@ -215,6 +216,7 @@ canvas { display: block; }
   <div id="legend-distance" hidden><label><span data-t="tolerance"></span><input id="tolerance-input" class="legend-input" type="number" min="0" step="any"></label><button class="control-button" id="hide-within-btn" data-t="hideWithin" aria-pressed="false"></button></div>
 </div>
 <div id="measure-readout" class="glass" hidden><table id="measure-table"></table><div id="measure-foot"><span id="measure-hint"></span><span id="measure-unit" hidden></span><button class="control-button" id="measure-copy" data-t="copy" hidden></button></div></div>
+<div id="sampled-badge" class="glass" hidden><span id="sampled-text"></span><button class="control-button" id="detail-btn" data-t="detailInView"></button></div>
 <div id="loading-indicator" data-t="loading"></div>
 <div id="load-error" hidden></div>
 <script type="module" src="./main.js"></script>
