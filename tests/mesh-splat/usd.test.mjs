@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Matrix4 } from '../../packages/mesh-splat/node_modules/three/build/three.module.js';
+import { Box3, Matrix4, Vector3 } from '../../packages/mesh-splat/node_modules/three/build/three.module.js';
 import { readPlyHeader } from '../../packages/mesh-splat/webview/ply.mjs';
 import { USDCParser } from '../../packages/mesh-splat/node_modules/three/examples/jsm/loaders/usd/USDCParser.js';
 import { USDComposer } from '../../packages/mesh-splat/node_modules/three/examples/jsm/loaders/usd/USDComposer.js';
@@ -512,6 +512,17 @@ test('composeUsd reports upAxis and leaves the root unrotated', async () => {
     assert.equal(zUp.group.rotation.x, 0);
     assert.equal((await composeUsd(usda('    upAxis = "Y"'))).upAxis, 'Y');
     assert.equal((await composeUsd(usda(''))).upAxis, undefined);
+});
+
+test('a stage without metersPerUnit is drawn in centimeters, as the USD spec reads it', async () => {
+    const square = unit => new TextEncoder().encode(`#usda 1.0\n(\n${unit}\n)\ndef Mesh "Square"\n{\n    int[] faceVertexCounts = [4]\n    int[] faceVertexIndices = [0, 1, 2, 3]\n    point3f[] points = [(0, 0, 0), (100, 0, 0), (100, 100, 0), (0, 100, 0)]\n}\n`);
+    const width = async unit => {
+        const { group, metersPerUnit } = await composeUsd(square(unit));
+        return [+new Box3().setFromObject(group).getSize(new Vector3()).x.toFixed(6), metersPerUnit];
+    };
+    assert.deepEqual(await width(''), [1, 0.01]);
+    assert.deepEqual(await width('    metersPerUnit = 0.01'), [1, 0.01]);
+    assert.deepEqual(await width('    metersPerUnit = 1'), [100, 1]);
 });
 
 test('triangulateTrisQuads matches three for triangles and quads, and leaves the rest to it', () => {

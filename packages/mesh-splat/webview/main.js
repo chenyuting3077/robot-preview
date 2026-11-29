@@ -494,7 +494,7 @@ function markMeasure() {
 function measureRows(perRow) {
     const [a, b = a] = measured.map(({ view, file }) => ({ view: view.toArray(), turn: file.group.getWorldQuaternion(new THREE.Quaternion()).toArray(), scale: file.viewScale, file }));
     if (!a) return [];
-    const decimals = decimalsFor(localBox?.getSize(new THREE.Vector3()).length());
+    const decimals = decimalsFor(localBox?.getSize(new THREE.Vector3()).length() / (a.file.viewScale ?? 1));
     const unitOf = file => perRow && file.metersPerUnit;
     const named = file => (files.length > 1 ? file.name : '');
     const result = measurement(a, b);
@@ -881,9 +881,8 @@ async function loadUsd(info, file) {
     info.notLoaded = missing.join(', ');
     info.missingMaterials = missingMaterials.join(', ');
     info.notShown = notShown.map(([type, count]) => `${type} ×${count}`).join(', ');
-    // three.js draws an authored metersPerUnit in meters and an unauthored one at 1; the USD spec reads it as 0.01.
-    file.viewScale = metersPerUnit ?? 1;
-    file.metersPerUnit = metersPerUnit ?? 0.01;
+    file.viewScale = metersPerUnit;
+    file.metersPerUnit = metersPerUnit;
     info.unit = unitName(file.metersPerUnit);
     for (const { object, ply } of gaussians) object.add(await loadSplat(ply, info, 'gaussians.ply'));
     // Its prims are rows of the Stage panel, which setupStage builds once every file has loaded.

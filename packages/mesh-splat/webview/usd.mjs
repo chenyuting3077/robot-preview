@@ -581,6 +581,9 @@ export async function composeUsd(bytes, basePath = '', read = noFile) {
     const group = composer.compose(data, assets, {}, basePath);
     // three turns upAxis "Z" into Y-up by rotating the root; the viewer's up menu does that instead.
     group.rotation.set(0, 0, 0);
+    // three scales by an authored metersPerUnit only; the spec's fallback for an unauthored one is centimeters.
+    const authoredUnit = data.specsByPath['/']?.fields.metersPerUnit;
+    if (authoredUnit === undefined) group.scale.setScalar(0.01);
     await Promise.all(composer.texturePromises);
     // A stage's lights are in nits (Isaac's Franka carries a 30000 SphereLight): as three lights they wash the model out white.
     group.traverse(object => {
@@ -635,7 +638,7 @@ export async function composeUsd(bytes, basePath = '', read = noFile) {
     return {
         group,
         upAxis: data.specsByPath['/']?.fields.upAxis,
-        metersPerUnit: data.specsByPath['/']?.fields.metersPerUnit,
+        metersPerUnit: authoredUnit ?? 0.01,
         missing: missing.map(displayPath),
         missingMaterials: [...composer.missingMaterials],
         notShown: notShownTypes(specs, shownVolumes),
