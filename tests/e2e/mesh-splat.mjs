@@ -1612,7 +1612,7 @@ if (want('measure')) {
     results.push(twoOk);
     console.log(`${twoOk ? 'PASS' : 'FAIL'} measure origin.xyz + dot.gltf ${Math.round((Date.now() - twoAt) / 100) / 10}s dots ${JSON.stringify(two)} first ${JSON.stringify(acrossFirst)} ${JSON.stringify(across)}`);
 
-    // Splats are not measured (#52); the double-click after it shows a splat lay under the click.
+    // Splats are not measured (#66); the double-click after it shows a splat lay under the click.
     const splatAt = Date.now();
     await show('gauss2d.ply', await htmlFor(path.join(dir, 'gauss2d.ply')));
     const [width, height] = await evaluate('[innerWidth, innerHeight]');
